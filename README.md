@@ -42,6 +42,10 @@ this app is where active development happens going forward.
    - **COHP/COOP Plotter**: upload a ZIP containing `COHPCAR.lobster`
      and/or `COOPCAR.lobster` (folder named after the compound, e.g.
      `CeCoAl4/`), or click **Load demo file**.
+   - **DOS + COHP side by side**: with a DOS loaded on the DOS Plotter and
+     a COHPCAR loaded on the COHP/COOP Plotter, click **Plot DOS + COHP
+     side by side** on the DOS page to show both as one figure with a
+     shared energy axis. **Save plot as PNG** then saves that figure.
 3. Everything runs locally on your machine; no data leaves your computer.
 
 **First-launch warnings are expected and safe to dismiss** — these builds

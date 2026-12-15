@@ -28,6 +28,7 @@ from src.cohp_coop import (
     build_bonding_figure,
     extract_unique_pairs,
 )
+from src.combined import build_dos_cohp_figure
 
 pio.kaleido.scope.default_format = "png"
 pio.kaleido.scope.default_width = 1200
@@ -298,6 +299,19 @@ app.layout = html.Div(
                         html.Section(
                             className="card",
                             children=[
+                                html.H2("DOS + COHP", className="card-title"),
+                                html.Button(
+                                    "Plot DOS + COHP side by side",
+                                    id="side-by-side-toggle",
+                                    n_clicks=0,
+                                    className="btn btn-secondary btn-block",
+                                ),
+                                html.Div(id="side-by-side-status", className="status-box"),
+                            ],
+                        ),
+                        html.Section(
+                            className="card",
+                            children=[
                                 html.H2("Axes", className="card-title"),
                                 labeled_number("X min", "xmin", DEFAULTS["xmin"]),
                                 html.Div(
@@ -350,6 +364,7 @@ app.layout = html.Div(
                     className="plot-pane",
                     children=[
                         html.Section(
+                            id="dos-plot-card",
                             className="card plot-card",
                             children=[
                                 html.Div(
@@ -365,6 +380,29 @@ app.layout = html.Div(
                                                 # Plotly's own PNG download goes through the same
                                                 # blob-download path that names files "Unknown" in
                                                 # this desktop window; use Save Plot instead.
+                                                "toImage",
+                                            ],
+                                        },
+                                    ),
+                                    className="plot-frame",
+                                )
+                            ],
+                        ),
+                        html.Section(
+                            id="dos-cohp-plot-card",
+                            className="card plot-card",
+                            style={"display": "none"},
+                            children=[
+                                html.Div(
+                                    dcc.Graph(
+                                        id="dos-cohp-plot",
+                                        className="dos-graph",
+                                        config={
+                                            "displaylogo": False,
+                                            "modeBarButtonsToRemove": [
+                                                "select2d",
+                                                "lasso2d",
+                                                "autoScale2d",
                                                 "toImage",
                                             ],
                                         },
@@ -670,6 +708,8 @@ app.layout = html.Div(
         dcc.Store(id="action-message-store"),
         dcc.Store(id="legend-order", data=[]),
         dcc.Store(id="cc-uploaded-contents"),
+        dcc.Store(id="side-by-side", data=False),
+        dcc.Store(id="cc-has-cohp", data=False),
         dcc.Store(id="theme-store", storage_type="local"),
         html.Div(id="debug-message", style={"display": "none"}),
         html.Div(id="spin-polarization-status", style={"display": "none"}),
@@ -900,12 +940,19 @@ def update_graph(
     Input('save-plot', 'n_clicks'),
     State('dos-plot', 'figure'),
     State('folder-name', 'children'),
+    State('dos-cohp-plot', 'figure'),
+    State('dos-cohp-plot-card', 'style'),
     prevent_initial_call=True
 )
-def save_plot(n_clicks, figure, folder_name):
+def save_plot(n_clicks, figure, folder_name, combined_figure, combined_card_style):
     if n_clicks:
+        # Save whichever plot is on screen: the DOS + COHP side-by-side
+        # figure when that view is showing, otherwise the DOS plot.
+        suffix = "dos_plot"
+        if combined_figure and (combined_card_style or {}).get("display") != "none":
+            figure, suffix = combined_figure, "dos_cohp_plot"
         fig = pio.from_json(pio.to_json(figure))
-        out_path = unique_download_path(get_downloads_dir(), f"{folder_name}_dos_plot.png")
+        out_path = unique_download_path(get_downloads_dir(), f"{folder_name}_{suffix}.png")
         fig.write_image(str(out_path), format="png", scale=4)  # scale 4 for higher DPI (~400 DPI)
         return f"Saved to Downloads as '{out_path.name}'!"
     return ""
@@ -1326,6 +1373,65 @@ def update_legend_order(up_clicks, down_clicks, legend_order, table_children):
     # Move the matching row in the atomic-contributions table too, so the
     # table always reads in the same order as the plot legend.
     return new_legend_order, _reorder_contribution_rows(table_children, new_legend_order)
+
+
+# ==========================================================================
+# DOS + COHP side by side (DOS Plotter page). The COHP panel is whatever is
+# loaded on the COHP/COOP Plotter page, drawn with that page's settings; the
+# DOS panel is the DOS page's plot with its settings. src/combined.py merges
+# the two existing figures rather than re-plotting either one.
+# ==========================================================================
+
+@app.callback(
+    Output('side-by-side', 'data'),
+    Output('side-by-side-toggle', 'children'),
+    Input('side-by-side-toggle', 'n_clicks'),
+    State('side-by-side', 'data'),
+    prevent_initial_call=True,
+)
+def toggle_side_by_side(n_clicks, active):
+    active = not active
+    return active, "Show DOS only" if active else "Plot DOS + COHP side by side"
+
+
+@app.callback(
+    Output('cc-has-cohp', 'data'),
+    Input('cc-uploaded-contents', 'data'),
+)
+def cc_track_cohp_loaded(data):
+    return bool(data and data.get("cohp_data"))
+
+
+@app.callback(
+    Output('dos-cohp-plot', 'figure'),
+    Output('dos-plot-card', 'style'),
+    Output('dos-cohp-plot-card', 'style'),
+    Output('doscar-page', 'className'),
+    Output('side-by-side-status', 'children'),
+    Input('side-by-side', 'data'),
+    Input('cc-has-cohp', 'data'),
+    Input('dos-plot', 'figure'),
+    Input('cc-cohp-plot', 'figure'),
+    State('folder-name', 'children'),
+    State('cc-folder-name', 'children'),
+)
+def update_side_by_side(active, has_cohp, dos_figure, cohp_figure, dos_folder, cohp_folder):
+    show, hide = {}, {"display": "none"}
+    dos_only = (dash.no_update, show, hide, "app-body")
+
+    if not active:
+        return dos_only + ("Adds the COHP loaded on the COHP/COOP page as a second panel.",)
+    if not has_cohp:
+        return dos_only + (
+            "No COHP loaded yet: load a ZIP with COHPCAR.lobster on the "
+            "COHP/COOP page (dropdown, top left), then come back here.",
+        )
+    if not dos_folder or not dos_figure or not dos_figure.get("data"):
+        return dos_only + ("Load a DOS file first.",)
+
+    fig = build_dos_cohp_figure(dos_figure, cohp_figure)
+    status = f"DOS: {dos_folder} · COHP: {cohp_folder} (from the COHP/COOP page)."
+    return fig, hide, show, "app-body side-by-side", status
 
 
 # ==========================================================================

@@ -310,6 +310,12 @@ body {
   flex: 0 0 520px;
 }
 
+/* DOS + COHP side by side: two 300 px plot areas instead of one (see
+   PANEL_WIDTH in src/combined.py), so the pane widens by one panel. */
+#doscar-page.side-by-side .plot-pane {
+  flex: 0 0 820px;
+}
+
 /* DOSCAR's atomic-contributions table has a color picker plus a wide
    orbital-checkbox column (up to 32 for the lm-resolved + spin case), so
    it wants a lot more room than COHP/COOP's -- wide enough that most rows
